@@ -5,7 +5,7 @@
 ## 存储格式
 
 建议同时维护两种视图，内容一致：
-- `glossary.json`：机器可读，供脚本核验。
+- `glossary.json`：机器可读，供脚本核验。推荐条目数组；脚本也接受 `{"attention":"注意力","token":"词元"}` 直接映射或 `{"glossary":[...]}`/`{"terms":[...]}` 包装形式。
 - `glossary.md`：人类可读，供翻译时查阅。
 
 `glossary.json` 为数组：

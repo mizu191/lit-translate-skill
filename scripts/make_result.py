@@ -31,6 +31,16 @@ def segments_of(data):
     return data if isinstance(data, list) else []
 
 
+def normalize_glossary(data):
+    if isinstance(data, dict):
+        for key in ('glossary', 'terms'):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return [{'term': str(k), 'translation': str(v)} for k, v in data.items()
+                if isinstance(v, (str, int, float))]
+    return data if isinstance(data, list) else []
+
+
 def parse_contract(contract):
     if isinstance(contract, str):
         try:
@@ -108,7 +118,7 @@ def main():
         sys.exit(2)
 
     aligned = segments_of(load_json(argv[1], []))
-    glossary = load_json(argv[2], [])
+    glossary = normalize_glossary(load_json(argv[2], []))
     status = argv[3]
     if status not in {'success', 'partial', 'unable', 'refused'}:
         print('ERROR: STATUS must be success|partial|unable|refused', file=sys.stderr)

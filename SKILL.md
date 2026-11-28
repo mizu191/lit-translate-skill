@@ -7,6 +7,10 @@ description: 科学文献与直接给定科研文本的中英互译（默认英�
 
 目标是把真实科研材料完整翻译成可复核的双语结果，而不是摘要、改写或只给大意。默认英译中；任务指定其他方向时按任务执行，仍保留相同证据与核验标准。
 
+## 短文本快速路径（优先判断）
+
+若 `task.md`/`case.json` 直接给出不超过约 2000 字符的待译科研文本，不要走 PDF 抽取流程：只截取明确待译原文到 `source_text.txt`，用 `segment.py` 分段；题面已给术语表时直接使用（支持 `术语:译名` 的 JSON 映射）；完成翻译后运行 `verify_translation.py`、`make_result.py`、`validate_result.py`。只有任务明确要求时才增加回译。不得因流程复杂而省略实际译文或最终文件。
+
 ## 不可违反的规则
 
 1. **只以实际输入为据**。先读 `/input/case.json`、`task.md` 和实际材料，不依据文件名或领域标签猜内容；读不出标 `未识别/缺失`。
@@ -107,7 +111,7 @@ python /skills/weekly-skill/scripts/verify_translation.py aligned.json glossary.
 5. 每段都有页码/块号或输入文件段号。
 6. 自动警告已修复；确实无法判断的转入 `uncertainty`，并在 `bilingual.md` 列出。
 
-修复后**重新运行核验**。报告中的计数写入 `result.metrics.verification_summary`，但不得把脚本通过宣称为语义完全正确。
+修复后**重新运行核验**。通常最多两轮集中修正；未改动的段落不要反复重译。报告中的计数写入 `result.metrics.verification_summary`，但不得把脚本通过宣称为语义完全正确。
 
 ### 7. 按原始契约写出结果
 

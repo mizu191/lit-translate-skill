@@ -70,6 +70,17 @@ def as_segments(data):
     return data if isinstance(data, list) else []
 
 
+def normalize_glossary(data):
+    """Accept a term list, {glossary:[...]}, {terms:[...]}, or term->translation map."""
+    if isinstance(data, dict):
+        for key in ('glossary', 'terms'):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return [{'term': str(k), 'translation': str(v)} for k, v in data.items()
+                if isinstance(v, (str, int, float))]
+    return data if isinstance(data, list) else []
+
+
 def check_negation(src, tgt):
     # These cues are for English -> Chinese only; skip Chinese -> English.
     if not CJK.search(tgt or ''):
@@ -106,7 +117,7 @@ def main():
     glossary = []
     if glossary_path:
         with open(glossary_path, encoding='utf-8') as f:
-            glossary = json.load(f)
+            glossary = normalize_glossary(json.load(f))
 
     checks = []
     human = []

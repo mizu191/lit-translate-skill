@@ -37,6 +37,16 @@ def rows(data, back=False):
     return out
 
 
+def normalize_glossary(data):
+    if isinstance(data, dict):
+        for key in ('glossary', 'terms'):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return [{'term': str(k), 'translation': str(v)} for k, v in data.items()
+                if isinstance(v, (str, int, float))]
+    return data if isinstance(data, list) else []
+
+
 def main():
     if len(sys.argv) != 5:
         print('usage: python backtranslation_check.py ALIGNED.json BACK_TRANSLATION.json GLOSSARY.json|- OUTPUT.json', file=sys.stderr)
@@ -48,7 +58,7 @@ def main():
     glossary = []
     if sys.argv[3] != '-':
         with open(sys.argv[3], encoding='utf-8') as f:
-            glossary = json.load(f)
+            glossary = normalize_glossary(json.load(f))
 
     checks = []
     for sid, src in original.items():
