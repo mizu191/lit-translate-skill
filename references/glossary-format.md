@@ -12,10 +12,18 @@
 
 ```json
 [
-  {"term": "randomized controlled trial", "translation": "随机对照试验", "first_location": "p01-b003", "note": ""},
-  {"term": "attention", "translation": "注意力", "first_location": "p02-b004", "note": "论文术语，非日常‘注意’"}
+  {"term": "randomized controlled trial", "translation": "随机对照试验", "source_aliases": ["randomised controlled trial"], "forbidden_translations": ["随机化对照试验"], "first_location": "p01-b003", "note": ""},
+  {"term": "attention", "translation": "注意力", "source_aliases": [], "forbidden_translations": ["注意机制"], "first_location": "p02-b004", "note": "论文术语，非日常‘注意’"},
+  {"term": "LDL-C", "translation": "LDL-C", "source_aliases": [], "forbidden_translations": [], "first_location": "p01-b004", "keep_original": true, "note": "原文未给全称，保留缩写"}
 ]
 ```
+
+字段含义：
+- `term`：原文标准术语；`translation`：全篇唯一锁定译名。
+- `source_aliases`：原文中允许出现的拼写变体，仅用于匹配原文，不代表可采用多个中文译名。
+- `forbidden_translations`：已发现或明确禁止的替代译法；核验脚本发现后立即报警。
+- `keep_original`：缩写、化学式、基因名等需保留原文时为 `true`，此时 `translation` 与原文形式一致。
+- `first_location`：首次出现段 ID；`note`：词义、语境或译法依据。
 
 `glossary.md` 为表格：
 

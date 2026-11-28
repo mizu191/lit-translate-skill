@@ -1,84 +1,96 @@
 #!/usr/bin/env python3
-"""Segment extracted text blocks into translation paragraphs with stable IDs.
-
-Input (JSON): list of blocks, each with keys:
-  page: int, block: str, text: str, kind: str (optional; default "body")
-Output (JSON): list of segments:
-  {"id":"p03-b012","page":3,"block":"b012","kind":"body","text":"..."}
-
-Merges blocks that form one paragraph across a line/page/column break:
-  - a block whose text does not end with sentence-terminal punctuation,
-  - followed by a block whose text begins lowercase (continuation),
-  - are joined with a single space.
-Also merges a block ending with a hyphen (line-broken word) by re-joining.
+"""Segment PDF blocks or a direct text/Markdown input into translation units.
 
 Usage:
-  python segment.py INPUT.json OUTPUT.json
+  python segment.py INPUT.(json|txt|md) OUTPUT.json
+
+JSON input: [{"page":1,"block":"b003","text":"...","kind":"body"}, ...]
+Plain text/Markdown: blank-line-delimited paragraphs are accepted directly, with
+source="input" evidence. PDF line wraps are joined; a hyphenated line break is
+rejoined without the hyphen. A nonterminal block followed by lowercase text is
+treated as a continuation, which covers common cross-page/column splits.
 """
 import json
+import os
 import re
 import sys
 
-TERMINAL = re.compile(r'[.!?;:]["\')\]]?\s*$')
+TERMINAL = re.compile(r'[.!?;:。！？；：]["\')\]]?\s*$')
 ENDS_HYPHEN = re.compile(r'-\s*$')
 STARTS_LOWER = re.compile(r'^[a-z]')
+
+
+def normalize_text(text):
+    text = (text or '').strip()
+    text = re.sub(r'(\w)-\n(\w)', r'\1\2', text)
+    text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text)
+    return re.sub(r'[ \t]+', ' ', text).strip()
+
+
+def plain_blocks(text, source_name):
+    chunks = re.split(r'\n\s*\n', text.replace('\r\n', '\n').replace('\r', '\n'))
+    blocks = []
+    for i, chunk in enumerate(chunks, 1):
+        if chunk.strip():
+            blocks.append({'page': None, 'block': f'b{i:03d}', 'text': chunk.strip(),
+                           'kind': 'body', 'source': source_name})
+    return blocks
 
 
 def segment(blocks):
     segments = []
     for b in blocks:
-        text = (b.get("text") or "").strip()
+        text = normalize_text(b.get('text'))
         if not text:
             continue
-        page = b.get("page")
-        block = b.get("block") or b.get("id") or "b000"
-        kind = b.get("kind") or "body"
+        page = b.get('page')
+        block = b.get('block') or b.get('id') or 'b000'
+        kind = b.get('kind') or 'body'
+        source = b.get('source')
         if segments:
             prev = segments[-1]
-            same_zone = (prev["kind"] == kind)
-            continuation = (
-                same_zone
-                and prev["text"]
-                and not TERMINAL.search(prev["text"])
-                and (STARTS_LOWER.match(text) or ENDS_HYPHEN.search(prev["text"]))
-            )
-            if ENDS_HYPHEN.search(prev["text"]):
-                prev["text"] = prev["text"][:-1] + text
-                prev["pages"] = sorted(set(prev.get("pages", [prev["page"]]) + [page]))
+            same_zone = prev['kind'] == kind and prev.get('source') == source
+            continuation = (same_zone and prev['text'] and not TERMINAL.search(prev['text'])
+                            and (STARTS_LOWER.match(text) or ENDS_HYPHEN.search(prev['text'])))
+            if ENDS_HYPHEN.search(prev['text']):
+                prev['text'] = prev['text'][:-1] + text
+                prev['pages'] = prev.get('pages', []) + ([page] if page is not None else [])
                 continue
             if continuation:
-                prev["text"] = prev["text"] + " " + text
-                prev["pages"] = sorted(set(prev.get("pages", [prev["page"]]) + [page]))
+                prev['text'] += ' ' + text
+                prev['pages'] = prev.get('pages', []) + ([page] if page is not None else [])
                 continue
-        seg_id = f"p{int(page):02d}-{block}" if isinstance(page, int) else f"p{page}-{block}"
-        segments.append({
-            "id": seg_id,
-            "page": page,
-            "block": block,
-            "kind": kind,
-            "text": text,
-            "pages": [page],
-        })
-    # drop transient 'pages' when it equals a single page
+        if isinstance(page, int):
+            seg_id = f'p{page:02d}-{block}'
+        else:
+            seg_id = f'input-{block}'
+        segments.append({'id': seg_id, 'page': page, 'block': block, 'kind': kind,
+                         'source': source, 'text': text, 'pages': [page] if page is not None else []})
     for s in segments:
-        if len(s.get("pages", [])) <= 1:
-            s.pop("pages", None)
+        s['pages'] = list(dict.fromkeys(s.get('pages', [])))
+        if len(s['pages']) <= 1:
+            s.pop('pages', None)
     return segments
 
 
 def main():
     if len(sys.argv) != 3:
-        print("usage: python segment.py INPUT.json OUTPUT.json", file=sys.stderr)
+        print('usage: python segment.py INPUT.(json|txt|md) OUTPUT.json', file=sys.stderr)
         sys.exit(2)
-    with open(sys.argv[1], encoding="utf-8") as f:
-        blocks = json.load(f)
-    if isinstance(blocks, dict):
-        blocks = blocks.get("blocks") or blocks.get("content") or []
+    input_path, output_path = sys.argv[1], sys.argv[2]
+    try:
+        with open(input_path, encoding='utf-8') as f:
+            blocks = json.load(f)
+        if isinstance(blocks, dict):
+            blocks = blocks.get('blocks') or blocks.get('content') or []
+    except json.JSONDecodeError:
+        with open(input_path, encoding='utf-8') as f:
+            blocks = plain_blocks(f.read(), os.path.basename(input_path))
     out = segment(blocks)
-    with open(sys.argv[2], "w", encoding="utf-8") as f:
+    with open(output_path, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
-    print(f"segmented {len(blocks)} blocks into {len(out)} paragraphs", file=sys.stderr)
+    print(f'segmented {len(blocks)} blocks into {len(out)} paragraphs', file=sys.stderr)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

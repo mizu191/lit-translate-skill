@@ -1,121 +1,138 @@
 ---
 name: lit-translate
-description: 科学文献中英互译（默认英译中）。从原文抽取领域术语并建立、锁定术语表，按语义边界逐段翻译，输出段落级双语对照，保留数字、单位、公式、图表编号、文献引用、否定与限定关系，并自动核验、给出需人工确认清单。当任务要求翻译论文摘要/方法段/正文/图注/表头，或要求术语一致、双语对照、译文核验、回译检查时使用。
+description: 科学文献与直接给定科研文本的中英互译（默认英译中）。从原文抽取并锁定术语表，按语义边界逐段翻译，输出带页码/块号或输入段号的双语对照，保留数字、单位、公式、图表编号、文献引用、否定与限定关系，运行确定性核验并给出需人工确认清单。当任务要求翻译摘要、方法、正文、图注、表头，或要求术语一致、双语对照、译文核验、回译检查时使用。
 ---
 
 # 科学文献翻译（双语对照与核验）
 
-把真实科研文献翻译成可核验的双语对照结果。默认方向为英译中，中文译名以术语表全篇锁定。若任务指定其他方向，按任务执行并保持同样的核验标准。
+目标是把真实科研材料完整翻译成可复核的双语结果，而不是摘要、改写或只给大意。默认英译中；任务指定其他方向时按任务执行，仍保留相同证据与核验标准。
 
-## 铁律（先于一切）
+## 不可违反的规则
 
-1. **原文是事实依据**。不依据领域标签、记忆或猜测补造内容；读不出就标 `未识别/缺失`，绝不编造数字、公式或文献。
-2. **术语表必须真正执行**。每译一段都对照已锁定术语表；术语表不是写在提示里的“建议”，而是逐段检查的强制约束。
-3. **数字、单位、公式、图表编号、文献编号、否定与限定必须原样或等义保留**。宁可译文生硬，也不可改动这些可核验要素。
-4. **每一段译文都能指回原文**。输出必须带原文定位（页码/块号/段落号）。
-5. **译不准就明确标注**。不确定、无法判断、多义、材料冲突，写入“不确定项”，不写成事实。
+1. **只以实际输入为据**。先读 `/input/case.json`、`task.md` 和实际材料，不依据文件名或领域标签猜内容；读不出标 `未识别/缺失`。
+2. **不漏、不重、不增译**。标题、摘要、正文、图注、表头、公式编号和任务指定范围内的其他内容都纳入；每段译文一一对应原文 ID。
+3. **术语表必须执行而非展示**。每次出现已登记术语都使用锁定译名；新术语先登记，再译并回填此前译文。
+4. **可核验要素不得改动**。数字、单位、公式、图表编号、文献引用标记原样保留；否定、限定、因果、让步和指代等义保留。
+5. **不确定不写成事实**。无法识别、材料冲突、译法歧义均写入 `uncertainty`，并给人工接管位置。
+6. **不编造增益或评分**。只报告本次真实产物与核验计数，不虚构与基础 Agent 的比较结果。
 
-## 输入
+## 路径与最终产物
 
-运行时输入在 `/input/`：`case.json` 与 `task.md`（可能合并或改名，先 `ls /input` 确认）。
-- `case.json`：包含 `case_id`、任务说明、材料路径、`output_contract`（输出字段要求）。
-- `task.md`：人类可读的任务要求。
-- 科研材料：通常是 PDF（位于 `/input/` 或 `case.json` 材料路径字段指向的位置）。
-
-## 输出
-
-写到 `/app/output/result.json`，并在 `/app/output/` 放人类可读的双语对照 `.md`。`result.json` 必须包含：
-- `case_id`：从输入原样复制。
-- `output_contract` 要求的全部字段（保留原字段名）。
-- `status`：`success` / `partial` / `unable` / `refused` 之一，附 `status_reason`。
-- `result`：结构化翻译结果（见 `references/output-contract.md`）。
-- `evidence`：每条结论的原文定位（页码/块号/段落号）。
-- `uncertainty`：未报告、无法判断、缺失、冲突项列表。
-- `glossary`：术语表（术语、锁定译名、首次出现位置）。
-- `change_log`：处理过程中对原文/译文的修改记录。
+- 工作文件放 `/app/work/`；最终结果放 `/app/output/`。
+- 必须生成 `/app/output/result.json` 和 `/app/output/bilingual.md`。
+- 同时保留 `aligned.json`、`glossary.json`、`verification.json`；有不确定项时保留 `uncertainty.json`。
+- `result.json` 至少含：`case_id`、`status`、`status_reason`、`result`、`evidence`、`uncertainty`、`glossary`、`verification`、`change_log`，并覆盖 `output_contract` 要求的每个字段。
+- 先尽早写出诚实的 `partial` 结果，再逐步补全；不要在预算耗尽时只留下聊天文字。
 
 ## 工作流
 
-### 第 1 步：读取输入并定位材料
-读 `/input/case.json`、`task.md`，确认 `case_id`、任务边界、翻译方向、目标区间（全文/某段/摘要/方法/图注）。定位材料文件；若 `output_contract` 或材料路径缺失，如实记入 `status_reason` 和 `uncertainty`。
+### 1. 识别任务、材料与输出契约
 
-### 第 2 步：抽取原文文本（保留定位）
-- PDF 有文字层：用 pdf-text-tool 抽取，保留页码与块号（block id），尽量保留标题层级、图注、表头、公式、参考文献的结构标记。
-- 无文字层/扫描件：用 OCR，逐页记录 `ocr` 来源与置信度；模糊处标 `未识别`。
-- 公式/表格若为图片：保留图片引用（如 `[FIG: page3_top]`）并标 `未识别公式/表格`，不臆造其内容。
-- 材料残缺或语言混杂：只记录实际可见内容，不补写缺失部分。
+先 `ls -la /input`，读取实际 `case.json` 和 `task.md`。确认：
+- `case_id`、翻译方向、目标区间、是否要求回译/术语表/问题回答；
+- `output_contract`（或 `outputContract`）的字段名与必填项；
+- 待译内容是直接写在 `task.md`/`case.json` 中，还是另有 PDF/文本材料。
 
-### 第 3 步：分段（语义边界 + 稳定 ID）
-把抽取文本切成翻译单元：
-- 以语义边界分段：标题、摘要、章节标题、正文段、图注、表头、脚注、参考文献各自为单元。
-- 正文段以自然段为界；跨页/跨栏/跨章节的段要**接续成一段**，不重复、不漏译、不错位。
-- 每段分配稳定 ID：`p{页码}-b{块号}`（如 `p03-b012`）；同一段跨页时用首块 ID 并在 `evidence` 记全位置。
-- 可先用 `scripts/segment.py` 做确定性切分，再修正边界。
+若任务文本直接给出待译内容，**不要虚构 PDF 需求**，直接把该文本作为原文。若 `output_contract` 缺失，使用上述默认字段并在 `uncertainty` 记录。
 
-### 第 4 步：建立并锁定术语表
-- 用 `scripts/extract_terms.py` 从原文抽取候选术语（大写短语、缩略词、高频名词短语、领域标记）。
-- 为每个术语确定**唯一**中文译名，写入 `glossary`（JSON：`term`、`translation`、`first_location`、`note`）。
-- 术语表一经锁定，全篇（标题、摘要、正文、图注、结论）必须使用同一译名；出现新术语先登记再译，并回填已译部分。
-- 术语表格式见 `references/glossary-format.md`。
+### 2. 抽取原文并保留定位
 
-### 第 5 步：逐段翻译（双语对照）
-按分段顺序逐段翻译。每一段输出四元组：
+- 直接文本：仅截取题面明确要求翻译的原文区间，写入 `/app/work/source_text.txt` 后运行 `scripts/segment.py source_text.txt segments.json`；不要把任务说明、评分规则当作待译正文。证据写 `{"source":"task.md","paragraph":1}`。
+- 有文字层 PDF：优先用平台 PDF 文本工具抽取页码、块号和坐标；无合适工具时运行 `scripts/extract_pdf.py input.pdf blocks.json`。
+- 双栏/多栏 PDF：依据块坐标按栏恢复阅读顺序，不横向拼接同一行的左右栏；跨栏标题、图注单独成段。
+- 扫描件：OCR 后逐页记录来源；低置信度或模糊文字标 `未识别`。若 OCR 不可用，产出 `partial/unable` 并明确位置。
+- 图片公式/表格：保留图片或区域引用并标 `未识别公式/表格`，绝不臆造符号或数值。
+
+### 3. 分段并建立一一对应
+
+使用 `scripts/segment.py` 切分，再检查边界：
+- 标题、摘要、章节标题、正文段、图注、表头、公式说明、脚注和参考文献条目分别处理。
+- 合并仅由 PDF 换行、跨页、跨栏造成的同一段；不得以句号为唯一依据拆散表格或公式。
+- PDF 段 ID 用 `p{页码}-b{块号}`；直接文本用 `input-b001` 等。跨页段保留首块 ID，并在 `evidence.pages` 列出全部页码。
+- 保存 `segments.json`；记录原始块数、切分后段数和手工修正到 `change_log`。
+
+### 4. 建立并锁定术语表
+
+先运行 `scripts/extract_terms.py segments.json candidates.json`，再由模型筛选候选、确定唯一译名。每条至少包含：
 
 ```json
-{"id":"p03-b012","source":"原文（原样，含公式/引用标记）","target":"中文译文","evidence":{"page":3,"block":"b012"}}
+{"term":"primary endpoint","translation":"主要终点","source_aliases":[],"forbidden_translations":["首要终点"],"first_location":"p01-b004","note":""}
 ```
 
-翻译时逐句遵守：
-- **术语**：只用术语表锁定译名；未登记术语先登记再译。
-- **数字与单位**：数字原样（含小数、百分号、指数、负号、统计量）；单位保留原文符号或采用国标中文，全篇一致（如 `5 mg/day` → `5 mg/天`）。不得四舍五入、不得换算。
-- **公式**：LaTeX/符号原样保留，不重排、不改变量名；公式编号（如 `(3)`、`Eq. (3)`）保留。
-- **图表编号**：`Figure 2`、`Table 1`、`Fig. S3` 等统一译为 `图 2`、`表 1`，全篇一致。
-- **文献引用**：`[12]`、`[3,5]`、`(Smith et al., 2020)` 等标记原样保留。
-- **否定与限定**：`not/no/without/unless/neither…nor`、`only/at most/at least/unless/exclusively`、`all/each/any/some` 必须等义译出，不得遗漏或反转。
-- **因果/让步/指代**：`because/thus/therefore`、`although/despite/however`、代词指代对象要译准；指代不明确时标 `不确定` 并补出最可能指代（标注 `[指代推断]`）。
-- **被动语态**：英译中时保留被动语义（如 `were lyophilized` → `经冻干处理`），不擅自改主动并改变施事/受事。
+- 缩写首次出现用“全称译文（缩写）”；原文未给全称时不补造，之后保留缩写。
+- 同一英文词确需不同译法时，按不同词义分别登记并写清语境，不得随意替换。
+- 已在题面给定术语表时逐条服从，不另起译名。
+- 术语译法改变时，更新全篇所有已译段并在 `change_log` 记录回填。
 
-### 第 6 步：核验（自检，逐条执行）
-用 `scripts/verify_translation.py` 做确定性检查，并逐条人工核对：
-1. 数字/单位与原文一一对应（无增删、无改动）。
-2. 公式、编号、图表编号、文献标记原样保留。
-3. 否定、限定、因果、让步、指代等义。
-4. 术语全篇一致（对照术语表回填）。
-5. 段落完整（不漏、不重、不错位；段号与原文一一对应）。
-6. 每段可指回原文定位。
-任何不确定项写入 `uncertainty`，并给“需要人工确认清单”。
+### 5. 逐段翻译，保留上下文与证据
 
-### 第 7 步：写输出
-- 用 `scripts/make_result.py`（或按 output-contract）组装 `/app/output/result.json`。
-- 同时写 `/app/output/bilingual.md`（人类可读双语对照，含段落 ID 与证据列）。
-- 若 `output_contract` 有额外字段，全部覆盖；无法覆盖的字段写 `null` 并在 `status_reason` 说明。
+按原文顺序翻译；长文分批时携带前一末段、后一首段及已锁定术语表，但只输出当前批次，避免重复。每段写入 `aligned.json`：
 
-## 异常处理（分级降级）
-- 文字层缺失 → OCR；模糊处标 `未识别`，不猜。
-- 公式/表格为图片 → 保留图片引用，标 `未识别公式`，不臆造。
-- 参考文献无法解析 → 原样复制可见内容，标 `未解析`。
-- 原文残缺/语言混杂 → 只译可见部分，缺失处标 `原文缺失`。
-- 材料缺失 → `status=refused`，`status_reason` 写清缺什么、在哪一步中断、可人工接管位置。
-- 任务方向/区间不明确 → 先按最合理解释执行，并在 `uncertainty` 记录假设。
-
-## 最小调用示例（示意，非正式结果）
-
-输入 `/input/case.json`：
 ```json
-{"case_id":"demo","material":"/input/demo.pdf","output_contract":{"result":"translation","evidence":"evidence","status":"status"}}
+{"id":"p03-b012","source":"抽取的原文","target":"中文译文","kind":"body","evidence":{"page":3,"block":"b012"}}
 ```
 
-调用：加载本 Skill，按第 1–7 步执行。
+逐句遵守：
+- **数字与单位**：保留小数、负号、百分号、指数、置信区间和统计量；不四舍五入、不换算。单位保留符号或采用全篇一致的中文等价写法。
+- **公式**：LaTeX、变量、上下标和公式编号原样保留，不重排、不改名。
+- **图表与引用**：`Figure 2`、`Table 1` 统一为 `图 2`、`表 1`；`[12]`、`[3,5]`、`(Smith et al., 2020)` 等标记不丢失。
+- **否定与限定**：`not/no/without/unless/neither…nor`、`only/at most/at least/exclusively` 和 `all/each/any/some` 等义译出，不能遗漏或反转。
+- **逻辑与指代**：保留因果、条件、比较和让步方向；代词指代不明时标 `[指代推断]` 并写入 `uncertainty`。
+- **被动与情态**：保留被动语义和 `may/could/suggest` 等证据强度，不把可能写成必然。
+- **参考文献条目**：作者、年份、期刊、DOI 保持原样；未要求时不强行翻译专名。
 
-示意输出 `/app/output/result.json`（片段）：
+若任务还要求问答或差异清单，单独给 `answer`/`differences`，每条附对应段 ID，不能用译文替代问题答案。
+
+### 6. 运行核验并修复到可交付
+
+运行：
+
+```bash
+python /skills/weekly-skill/scripts/verify_translation.py aligned.json glossary.json verification.json
+```
+
+逐项处理报告，而不是把警告原样当最终结果：
+1. 原文段数 = 译文段数；ID 唯一，无漏段、重段、错位。
+2. 数字与单位一一对应；公式、图表编号和引用标记保持一致。
+3. 每个已登记术语的每次出现都命中锁定译名；禁用译法清零。
+4. 否定、限定、因果、让步、指代、被动与情态等义。
+5. 每段都有页码/块号或输入文件段号。
+6. 自动警告已修复；确实无法判断的转入 `uncertainty`，并在 `bilingual.md` 列出。
+
+修复后**重新运行核验**。报告中的计数写入 `result.metrics.verification_summary`，但不得把脚本通过宣称为语义完全正确。
+
+### 7. 按原始契约写出结果
+
+优先用原始 `case.json` 组装，使 `case_id` 和 `output_contract` 同时生效：
+
+```bash
+python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json glossary.json success uncertainty.json verification.json
+```
+
+- `status` 只能取 `success`、`partial`、`unable`、`refused`。
+- 未识别的契约字段保持 `null` 并明确列出，不把契约说明文字复制成答案。
+- 最后重新读取 `/app/output/result.json`，确认 JSON 可解析、`case_id` 正确、契约字段齐全、双语文件存在。
+
+## 异常处理与降级
+
+- 材料缺失：`refused`，说明缺什么、停在哪一步、人工应补哪个文件。
+- 部分页无法识别：`partial`，其余页照常翻译，逐页列出缺口。
+- 任务方向或范围不明：采用最保守且可复核的解释，并记录假设。
+- 工具失败：换用声明过的备用路径；不得把“工具不存在”写成“原文不存在”。
+- 预算不足：先保存已完成部分及核验报告，标 `partial`，不要声称全文完成。
+
+## 最小调用示例（仅为接口示意）
+
+直接输入一句话时，输出片段为：
+
 ```json
-{"case_id":"demo","status":"success","result":[{"id":"p01-b003","source":"We report a 12-week randomized trial of 240 participants.","target":"我们报告了一项为期 12 周、共 240 名受试者的随机试验。","evidence":{"page":1,"block":"b003"}}],"glossary":[{"term":"randomized trial","translation":"随机试验","first_location":"p01-b003"}],"uncertainty":[]}
+{"case_id":"demo","status":"success","result":[{"id":"input-b001","source":"Samples were lyophilized for 48 h.","target":"样品经冻干处理 48 h。","evidence":{"source":"task.md","paragraph":1}}],"glossary":[{"term":"lyophilized","translation":"冻干","first_location":"input-b001"}],"uncertainty":[]}
 ```
 
-## 参考文件
+## 随附资源
 
-本 Skill 在评估环境安装于 `/skills/weekly-skill/`（若实际路径不同，以加载时报告的 Skill 目录为准，脚本用该目录下的相对路径）。
-- `references/output-contract.md`：result.json 字段规范。
-- `references/glossary-format.md`：术语表格式。
-- `references/verification-rules.md`：核验规则详表。
-- `scripts/`：`segment.py`、`extract_terms.py`、`verify_translation.py`、`make_result.py`（Python 3 标准库，无第三方依赖）。
+本 Skill 通常安装在 `/skills/weekly-skill/`；若实际路径不同，使用加载时报告的 Skill 目录。
+- `references/output-contract.md`：结果字段与定位规范。
+- `references/glossary-format.md`：术语表维护与回填规则。
+- `references/verification-rules.md`：语义核验清单。
+- `scripts/`：`extract_pdf.py`、`segment.py`、`extract_terms.py`、`verify_translation.py`、`make_result.py`，均只用 Python 3 标准库（PDF 备用脚本调用系统 `pdftotext`）。

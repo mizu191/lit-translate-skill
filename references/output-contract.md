@@ -14,14 +14,19 @@
 | `uncertainty` | array | 未报告/无法判断/缺失/冲突项 | 是 |
 | `glossary` | array | 术语表条目 | 是 |
 | `change_log` | array | 对原文/译文的修改记录 | 建议 |
+| `verification` | object | 自动核验报告及需人工确认项 | 是 |
+| `metrics` | object | 段数、术语覆盖率、警告数等真实计数 | 是 |
+| `artifacts` | object | `aligned.json`、`glossary.json`、`verification.json`、`bilingual.md` 等产物名 | 是 |
 
 ## output_contract 字段
 
-`case.json` 里的 `output_contract` 字段必须全部覆盖。读取后按原字段名回填到 `result.json` 顶层；无法判断的字段写 `null` 并在 `status_reason` 或 `uncertainty` 说明。常见契约字段（如无则省略）：
+`case.json` 里的 `output_contract` 字段必须全部覆盖。读取后按原字段名回填到 `result.json` 顶层；无法判断的字段写 `null` 并在 `status_reason` 或 `uncertainty` 说明。**不得把契约里的字段描述、类型或示例值复制成实际答案**。常见契约字段（如无则省略）：
 
-- `translation`：译文主结果（数组或字符串）。
-- `source_text`：原文。
-- `paragraphs`：段落列表。
+- `translation`/`paragraphs`/`segments`：映射到双语段落数组。
+- `evidence`/`sources`：映射到原文定位数组。
+- `glossary`/`terms`：映射到锁定术语表。
+- `verification`：映射到本次真实运行的核验报告。
+- 其他任务特定字段（如 `answer`、`differences`）：按任务实际结果填写，无法判断时为 `null` 并列入 `uncertainty`。
 
 ## result 结构（翻译结果）
 
@@ -36,7 +41,7 @@
 }
 ```
 
-`id` 规则：`p{页码}-b{块号}`。跨页段用首块 ID，并在 `evidence.pages` 记全位置，例如 `{"page":3,"pages":[3,4],"block":"b012"}`。
+`id` 规则：PDF 用 `p{页码}-b{块号}`；直接文本用 `input-b001`。跨页段用首块 ID，并在 `evidence.pages` 记全位置，例如 `{"page":3,"pages":[3,4],"block":"b012"}`。直接文本证据使用 `{"source":"task.md","paragraph":1}`，不得虚构 PDF 页码。
 
 ## evidence 结构
 
