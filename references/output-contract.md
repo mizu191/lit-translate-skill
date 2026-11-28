@@ -43,6 +43,21 @@
 
 `id` 规则：PDF 用 `p{页码}-b{块号}`；直接文本用 `input-b001`。跨页段用首块 ID，并在 `evidence.pages` 记全位置，例如 `{"page":3,"pages":[3,4],"block":"b012"}`。直接文本证据使用 `{"source":"task.md","paragraph":1}`，不得虚构 PDF 页码。
 
+## extras.json（任务特定实际结果）
+
+当契约或任务要求问答、回译、差异或修正建议时，将真实结果放入 `extras.json`，由 `make_result.py` 合并：
+
+```json
+{
+  "answer": [{"question":"...","answer":"...","evidence_ids":["input-b001"]}],
+  "back_translation": [{"id":"input-b001","back_translation":"..."}],
+  "differences": [{"id":"input-b001","type":"terminology","original":"...","back_translation":"...","impact":"...","correction":"..."}],
+  "corrections": ["..."]
+}
+```
+
+契约字段优先读取 `extras.json` 中的真实值，再使用通用翻译产物映射；二者都没有时写 `null` 并标 `missing_contract_field`。
+
 ## evidence 结构
 
 ```json

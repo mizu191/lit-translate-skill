@@ -83,6 +83,14 @@ description: 科学文献与直接给定科研文本的中英互译（默认英�
 
 若任务还要求问答或差异清单，单独给 `answer`/`differences`，每条附对应段 ID，不能用译文替代问题答案。
 
+**回译任务（仅当任务明确要求）**：先完成并核验中文译文，再逐段独立回译为原文语言，不得直接复制原文冒充回译。保持相同段 ID，运行 `scripts/backtranslation_check.py` 比对数字、引用、公式、否定/限定和术语变体。模型再逐段判断语义差异，写入 `extras.json`：
+
+```json
+{"back_translation":[{"id":"input-b001","back_translation":"..."}],"differences":[{"id":"input-b001","type":"terminology|number|unit|negation|scope|logic|omission|addition","original":"相关原文","back_translation":"相关回译","impact":"语义影响","correction":"建议修正"}],"corrections":["汇总修正建议"]}
+```
+
+没有差异时写空数组并说明已检查；脚本的表层一致不等于语义完全一致。
+
 ### 6. 运行核验并修复到可交付
 
 运行：
@@ -106,7 +114,8 @@ python /skills/weekly-skill/scripts/verify_translation.py aligned.json glossary.
 优先用原始 `case.json` 组装，使 `case_id` 和 `output_contract` 同时生效：
 
 ```bash
-python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json glossary.json success uncertainty.json verification.json
+python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json glossary.json success uncertainty.json verification.json extras.json
+python /skills/weekly-skill/scripts/validate_result.py /input/case.json /app/output/result.json
 ```
 
 - `status` 只能取 `success`、`partial`、`unable`、`refused`。
@@ -135,4 +144,4 @@ python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json
 - `references/output-contract.md`：结果字段与定位规范。
 - `references/glossary-format.md`：术语表维护与回填规则。
 - `references/verification-rules.md`：语义核验清单。
-- `scripts/`：`extract_pdf.py`、`segment.py`、`extract_terms.py`、`verify_translation.py`、`make_result.py`，均只用 Python 3 标准库（PDF 备用脚本调用系统 `pdftotext`）。
+- `scripts/`：`extract_pdf.py`、`segment.py`、`extract_terms.py`、`verify_translation.py`、`backtranslation_check.py`、`make_result.py`、`validate_result.py`，均只用 Python 3 标准库（PDF 备用脚本调用系统 `pdftotext`）。

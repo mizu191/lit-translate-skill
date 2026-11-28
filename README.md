@@ -32,7 +32,9 @@ lit-translate/
     ├── segment.py              # JSON 块或直接 txt/md 输入，语义分段与跨页接续
     ├── extract_terms.py        # 缩写、大写短语与名词短语候选召回
     ├── verify_translation.py   # 数字、单位、引用、公式、图表、否定、术语覆盖核验
-    └── make_result.py          # 按原 case.json/output_contract 组装最终产物
+    ├── backtranslation_check.py# 回译的数字/引用/公式/否定/术语差异信号
+    ├── make_result.py          # 按原 case.json/output_contract 组装最终产物
+    └── validate_result.py      # 独立校验 case_id、契约字段、证据与产物存在性
 ```
 
 ## 标准调用流程
@@ -55,8 +57,13 @@ python /skills/weekly-skill/scripts/extract_terms.py segments.json candidates.js
 # 5. 核验；修复警告后重跑，无法解决者写入 uncertainty.json
 python /skills/weekly-skill/scripts/verify_translation.py aligned.json glossary.json verification.json
 
-# 6. 使用原始 case.json，确保 case_id 与 output_contract 字段均被处理
-python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json glossary.json success uncertainty.json verification.json
+# 6. 若任务要求回译，生成 back_translation.json 并运行差异检查
+python /skills/weekly-skill/scripts/backtranslation_check.py aligned.json back_translation.json glossary.json back_check.json
+#    模型逐条审阅语义差异，将 back_translation/differences/corrections 写入 extras.json
+
+# 7. 使用原始 case.json，确保 case_id 与 output_contract 字段均被处理
+python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json glossary.json success uncertainty.json verification.json extras.json
+python /skills/weekly-skill/scripts/validate_result.py /input/case.json /app/output/result.json
 ```
 
 若 Skill 安装根不是 `/skills/weekly-skill/`，替换为实际安装根。`OUT_DIR` 可覆盖默认输出目录 `/app/output`，便于本地测试。
@@ -91,8 +98,10 @@ python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json
 2. **语义分段与阅读顺序**：保留页/块或输入段号；合并 PDF 换行、跨页/跨栏续段；双栏按栏读取，不横向拼接。
 3. **可核验关系保留**：数字采用多重集比对以发现重复数字漏译；单位接受登记过的中英等价写法；公式、引用、图表编号独立检查。
 4. **闭环核验**：自动警告必须修复或转为显式不确定项；修复后重跑。脚本通过只说明这些规则通过，不代表语义已被完全证明。
-5. **契约安全组装**：识别常见 JSON Schema/字段列表/简单映射形式的 `output_contract`，用真实产物填字段；未知字段为 `null` 并列入 `uncertainty`，不复制契约描述冒充答案。
-6. **增量交付**：先保存诚实的 `partial` 结果，再逐批补全；长文携带上下文但只输出当前批次。
+5. **契约安全组装**：识别常见 JSON Schema/字段列表/简单映射形式的 `output_contract`，用真实产物或 `extras.json` 中的任务特定结果填字段；未知字段为 `null` 并列入 `uncertainty`，不复制契约描述冒充答案。
+6. **结构化回译审查**：保持段 ID，分别保存 `back_translation`、`differences`、`corrections`；脚本只给表层差异信号，语义差异由模型逐条判断。
+7. **独立结果校验**：`validate_result.py` 在提交前重新检查 case_id、必填字段、空结果、重复 ID、证据和产物存在性。
+8. **增量交付**：先保存诚实的 `partial` 结果，再逐批补全；长文携带上下文但只输出当前批次。
 
 ## 失败处理
 
@@ -119,5 +128,6 @@ python /skills/weekly-skill/scripts/make_result.py /input/case.json aligned.json
 
 ## 版本记录
 
+- v3：增加结构化回译差异流程与检查脚本；支持 `extras.json` 写入问答/回译/修正结果；新增独立 `validate_result.py` 最终门禁。
 - v2：增加直接文本与 PDF 备用抽取；修复术语一致性漏报；增强数字/单位/图表/证据核验；按输出契约安全填值；保存全部审计产物与量化摘要。
 - v1：基本分段、术语表、双语对照和结果组装流程。
