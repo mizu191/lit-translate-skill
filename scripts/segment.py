@@ -18,13 +18,17 @@ import sys
 TERMINAL = re.compile(r'[.!?;:。！？；：]["\')\]]?\s*$')
 ENDS_HYPHEN = re.compile(r'-\s*$')
 STARTS_LOWER = re.compile(r'^[a-z]')
+MATHISH = re.compile(r'[$\\]|\\begin|\\frac|\\sum|\\int|\\partial|\\left|\\right|\\alpha|\\beta')
 
 
-def normalize_text(text):
+def normalize_text(text, kind='body'):
     text = (text or '').strip()
-    text = re.sub(r'(\w)-\n(\w)', r'\1\2', text)
-    text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text)
-    return re.sub(r'[ \t]+', ' ', text).strip()
+    preserve_lines = kind in {'formula', 'table', 'code'} or bool(MATHISH.search(text))
+    if not preserve_lines:
+        text = re.sub(r'(\w)-\n(\w)', r'\1\2', text)
+        text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text)
+        text = re.sub(r'[ \t]+', ' ', text)
+    return text.strip()
 
 
 def plain_blocks(text, source_name):
@@ -40,19 +44,22 @@ def plain_blocks(text, source_name):
 def segment(blocks):
     segments = []
     for b in blocks:
-        text = normalize_text(b.get('text'))
+        kind = b.get('kind') or 'body'
+        text = normalize_text(b.get('text'), kind)
         if not text:
             continue
         page = b.get('page')
         block = b.get('block') or b.get('id') or 'b000'
-        kind = b.get('kind') or 'body'
         source = b.get('source')
         if segments:
             prev = segments[-1]
             same_zone = prev['kind'] == kind and prev.get('source') == source
-            continuation = (same_zone and prev['text'] and not TERMINAL.search(prev['text'])
-                            and (STARTS_LOWER.match(text) or ENDS_HYPHEN.search(prev['text'])))
-            if ENDS_HYPHEN.search(prev['text']):
+            mathish = bool(MATHISH.search(prev['text']) or MATHISH.search(text))
+            ends_hyphen = bool(ENDS_HYPHEN.search(prev['text']))
+            continuation = (same_zone and not mathish and prev['text']
+                            and not TERMINAL.search(prev['text'])
+                            and (STARTS_LOWER.match(text) or ends_hyphen))
+            if not mathish and ends_hyphen:
                 prev['text'] = prev['text'][:-1] + text
                 prev['pages'] = prev.get('pages', []) + ([page] if page is not None else [])
                 continue
