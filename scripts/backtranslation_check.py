@@ -37,6 +37,13 @@ def rows(data, back=False):
     return out
 
 
+def contains_term(text, form):
+    form = (form or '').strip()
+    if not form:
+        return False
+    return bool(re.search(r'(?<![A-Za-z0-9-])' + re.escape(form) + r'(?![A-Za-z0-9-])', text.lower()))
+
+
 def normalize_glossary(data):
     if isinstance(data, dict):
         for key in ('glossary', 'terms'):
@@ -83,7 +90,7 @@ def main():
         for g in glossary:
             forms = [g.get('term', '')] + list(g.get('source_aliases') or [])
             forms = [x for x in forms if x]
-            if any(x.lower() in src.lower() for x in forms) and not any(x.lower() in tgt.lower() for x in forms):
+            if any(contains_term(src, x) for x in forms) and not any(contains_term(tgt, x) for x in forms):
                 issues.append(f"locked source term '{g.get('term')}' is absent or replaced in back-translation")
         checks.append({'id': sid, 'ok': not issues, 'issues': issues})
     for sid in sorted(set(back) - set(original)):

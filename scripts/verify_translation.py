@@ -70,6 +70,14 @@ def as_segments(data):
     return data if isinstance(data, list) else []
 
 
+def contains_term(text, form):
+    """Match a source term with word boundaries instead of raw substring inclusion."""
+    form = (form or '').strip()
+    if not form:
+        return False
+    return bool(re.search(r'(?<![A-Za-z0-9-])' + re.escape(form) + r'(?![A-Za-z0-9-])', text.lower()))
+
+
 def normalize_glossary(data):
     """Accept a term list, {glossary:[...]}, {terms:[...]}, or term->translation map."""
     if isinstance(data, dict):
@@ -164,7 +172,7 @@ def main():
         src_l = src.lower()
         for g, row in zip([g for g in glossary if g.get('term') and g.get('translation')], term_rows):
             forms = [g['term']] + list(g.get('source_aliases') or [])
-            if not any(form.lower() in src_l for form in forms):
+            if not any(contains_term(src_l, form) for form in forms):
                 continue
             row['occurrences'] += 1
             if g['translation'] in tgt:

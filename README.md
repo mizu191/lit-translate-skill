@@ -131,6 +131,7 @@ python /skills/weekly-skill/scripts/validate_result.py /input/case.json /app/out
 
 ## 版本记录
 
+- v6：术语与同义变体改为词边界匹配，避免 `no` 等短术语误命中长单词，减少假阳性与无效回改。
 - v5：分段时保护多行公式/LaTeX 与表格内容，防止数学表达式被按自然段接续规则误合并。
 - v4：增加短文本快速路径；术语表兼容直接映射与包装对象；限制重复核验轮次，减少无关工具调用与重复翻译。
 - v3：增加结构化回译差异流程与检查脚本；支持 `extras.json` 写入问答/回译/修正结果；新增独立 `validate_result.py` 最终门禁。
