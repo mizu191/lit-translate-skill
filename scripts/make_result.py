@@ -72,22 +72,86 @@ def contract_fields(contract):
     return [k for k in contract if k not in CONTRACT_META]
 
 
-def expected_type(contract, field):
+def contract_spec(contract, field):
     contract = parse_contract(contract)
     if not isinstance(contract, dict):
-        return None
-    spec = None
+        return {}
     if isinstance(contract.get('properties'), dict):
         spec = contract['properties'].get(field)
     elif isinstance(contract.get('fields'), dict):
         spec = contract['fields'].get(field)
-    elif field in contract:
-        spec = contract[field]
-    if isinstance(spec, dict):
+    else:
+        spec = contract.get(field)
+    return spec if isinstance(spec, dict) else {}
+
+
+def expected_type(contract, field):
+    spec = contract_spec(contract, field)
+    if spec:
         return spec.get('type')
+    contract = parse_contract(contract)
+    spec = contract.get(field) if isinstance(contract, dict) else None
     if isinstance(spec, str) and spec.lower() in {'string', 'str', 'text', 'array', 'object'}:
         return {'str': 'string', 'text': 'string'}.get(spec.lower(), spec.lower())
     return None
+
+
+FIELD_ALIASES = {
+    'id': ('id', 'segment_id', 'paragraph_id'),
+    'segment_id': ('segment_id', 'id', 'paragraph_id'),
+    'paragraph_id': ('paragraph_id', 'id', 'segment_id'),
+    'source': ('source', 'source_text', 'original', 'original_text', 'english'),
+    'source_text': ('source_text', 'source', 'original', 'original_text', 'english'),
+    'original': ('original', 'original_text', 'source', 'source_text', 'english'),
+    'original_text': ('original_text', 'original', 'source', 'source_text', 'english'),
+    'english': ('english', 'source', 'source_text', 'original', 'original_text'),
+    'target': ('target', 'target_text', 'translation', 'chinese', 'translated_text'),
+    'target_text': ('target_text', 'target', 'translation', 'chinese', 'translated_text'),
+    'translation': ('translation', 'target', 'target_text', 'chinese', 'translated_text'),
+    'chinese': ('chinese', 'target', 'target_text', 'translation', 'translated_text'),
+    'translated_text': ('translated_text', 'target', 'target_text', 'translation', 'chinese'),
+    'back_translation': ('back_translation', 'back_translated_text', 'english_back_translation'),
+    'evidence': ('evidence', 'locator', 'source_location', 'location'),
+    'locator': ('locator', 'evidence', 'source_location', 'location'),
+    'source_location': ('source_location', 'evidence', 'locator', 'location'),
+    'location': ('location', 'evidence', 'locator', 'source_location'),
+    'note': ('note', 'translator_note', 'notes'),
+    'translator_note': ('translator_note', 'note', 'notes'),
+    'uncertainty': ('uncertainty', 'uncertainties'),
+    'uncertainties': ('uncertainties', 'uncertainty'),
+    'kind': ('kind', 'type'), 'type': ('type', 'kind'),
+}
+
+
+def adapt_array(value, spec, field, uncertainty):
+    """Adapt list items to a nested output_contract without inventing values."""
+    if not isinstance(value, list) or not isinstance(spec, dict):
+        return value
+    item_spec = spec.get('items')
+    if not isinstance(item_spec, dict):
+        return value
+    if item_spec.get('type') in {'string', 'str', 'text'}:
+        return [(x.get('target') or x.get('target_text') or x.get('translation') or
+                 x.get('back_translation') or '') if isinstance(x, dict) else str(x) for x in value]
+    properties = item_spec.get('properties')
+    if not isinstance(properties, dict):
+        return value
+    required = set(item_spec.get('required') or [])
+    adapted = []
+    for i, item in enumerate(value):
+        if not isinstance(item, dict):
+            adapted.append(item)
+            continue
+        row = {}
+        for name in properties:
+            candidates = (name,) + FIELD_ALIASES.get(name, ())
+            source_key = next((k for k in candidates if k in item), None)
+            row[name] = item[source_key] if source_key else None
+            if source_key is None and name in required:
+                uncertainty.append({'type': 'missing_contract_field',
+                                    'detail': f"required nested field '{field}[{i}].{name}' was not populated"})
+        adapted.append(row)
+    return adapted
 
 
 def copy_artifact(path, out_dir, target_name):
@@ -161,9 +225,14 @@ def main():
     }
     for field in contract_fields(contract):
         if field in result:
-            continue
-        if field in known:
+            value = result[field]
+        elif field in known:
             value = known[field]
+        else:
+            value = None
+            uncertainty.append({'type': 'missing_contract_field',
+                                'detail': f"output_contract field '{field}' was not populated; manual completion required"})
+        if value is not None:
             if expected_type(contract, field) == 'string' and not isinstance(value, str):
                 if field in {'translation', 'translations', 'target_text', 'translated_text'}:
                     value = target_text
@@ -171,11 +240,9 @@ def main():
                     value = source_text
                 else:
                     value = json.dumps(value, ensure_ascii=False)
-            result[field] = value
-        else:
-            result[field] = None
-            uncertainty.append({'type': 'missing_contract_field',
-                                'detail': f"output_contract field '{field}' was not populated; manual completion required"})
+            if expected_type(contract, field) in {'array', 'list'}:
+                value = adapt_array(value, contract_spec(contract, field), field, uncertainty)
+        result[field] = value
     if any(u.get('type') == 'missing_contract_field' for u in uncertainty if isinstance(u, dict)) and result['status'] == 'success':
         result['status'] = 'partial'
         result['status_reason'] = 'one or more required output_contract fields could not be populated'

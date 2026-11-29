@@ -13,7 +13,7 @@ import os
 import sys
 from collections import Counter
 
-from make_result import contract_fields, segments_of
+from make_result import contract_fields, contract_spec, segments_of
 
 
 def main():
@@ -40,9 +40,26 @@ def main():
     for field in required:
         if field not in result:
             errors.append(f"required contract field absent: {field}")
-        elif result[field] is None:
+            continue
+        value = result[field]
+        if value is None:
             message = f"required contract field is null: {field}"
             (errors if status == 'success' else warnings).append(message)
+            continue
+        item_spec = contract_spec(contract, field).get('items')
+        if isinstance(value, list) and isinstance(item_spec, dict):
+            item_type = item_spec.get('type')
+            nested_required = item_spec.get('required') or []
+            for i, item in enumerate(value):
+                if item_type in {'string', 'str', 'text'} and not isinstance(item, str):
+                    errors.append(f"{field}[{i}] must be a string")
+                if item_type == 'object' and not isinstance(item, dict):
+                    errors.append(f"{field}[{i}] must be an object")
+                if isinstance(item, dict):
+                    for name in nested_required:
+                        if name not in item or item[name] is None:
+                            message = f"required nested field is missing/null: {field}[{i}].{name}"
+                            (errors if status == 'success' else warnings).append(message)
 
     segments = segments_of(result.get('result'))
     if status == 'success' and not segments:

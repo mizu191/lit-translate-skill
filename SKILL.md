@@ -124,6 +124,7 @@ python /skills/weekly-skill/scripts/validate_result.py /input/case.json /app/out
 
 - `status` 只能取 `success`、`partial`、`unable`、`refused`。
 - 未识别的契约字段保持 `null` 并明确列出，不把契约说明文字复制成答案。
+- 若契约规定嵌套数组的段内字段名或字符串元素，使用组装器适配；缺失的必需子字段显式标为 `null` 并降级，不能编造。
 - 最后重新读取 `/app/output/result.json`，确认 JSON 可解析、`case_id` 正确、契约字段齐全、双语文件存在。
 
 ## 异常处理与降级

@@ -58,6 +58,8 @@
 
 契约字段优先读取 `extras.json` 中的真实值，再使用通用翻译产物映射；二者都没有时写 `null` 并标 `missing_contract_field`。
 
+若数组字段的 `items` 是字符串，逐段结果转换为目标译文字符串数组。若 `items` 是带 `properties` 的对象，按契约重组段内字段，并识别 `id/segment_id/paragraph_id`、`source/source_text/original/english`、`target/target_text/translation/chinese`、`evidence/locator/source_location` 等等价名称。未知的必需子字段写 `null`，记录具体路径并把 `success` 降为 `partial`；可选子字段不编造。
+
 ## evidence 结构
 
 ```json
